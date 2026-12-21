@@ -234,54 +234,78 @@ class ApiService {
   static Future<void> saveSession(Map<String, dynamic> data) async {
     final prefs = await SharedPreferences.getInstance();
 
-    // 🔐 TOKEN
-    final String token = data['token'] ?? '';
-    await _secureStorage.write(key: 'auth_token', value: token);
-    await prefs.setString('auth_token', token);
-    await prefs.setBool('is_logged_in', true);
-
-    // 👤 USER TYPE
-    final String userType = (data['user_type'] ?? '').toString();
-    await prefs.setString('user_type', userType);
-
-    // 👤 PROFILE
-    final Map<String, dynamic> profile = Map<String, dynamic>.from(
-      data['profile'] ?? {},
+    // TOKEN
+    await _secureStorage.write(
+      key: 'auth_token',
+      value: data['token']?.toString() ?? '',
     );
 
+    await prefs.setString('auth_token', data['token']?.toString() ?? '');
+
+    await prefs.setBool('is_logged_in', true);
+
+    final String userType = data['user_type']?.toString() ?? '';
+
+    final Map<String, dynamic> profile = data['profile'] is Map
+        ? Map<String, dynamic>.from(data['profile'])
+        : {};
+
+    await prefs.setString('user_type', userType);
+
+   
     // ================= ADMIN =================
     if (userType.toLowerCase() == 'admin') {
-      await prefs.setString('admin_name', profile['name'] ?? '');
-      await prefs.setString('school_name', profile['school'] ?? '');
-      await prefs.setString('admin_photo', profile['photo'] ?? '');
+      await prefs.setString('admin_name', profile['name']?.toString() ?? '');
 
-      debugPrint("🛡 ADMIN LOGIN SAVED");
-      debugPrint("Name: ${profile['name']}");
-      debugPrint("School: ${profile['school']}");
-      debugPrint("Photo: ${profile['photo']}");
+      await prefs.setString('admin_photo', profile['photo']?.toString() ?? '');
+
+      await prefs.setString('school_name', profile['school']?.toString() ?? '');
+
+    
     }
     // ================= TEACHER =================
     else if (userType.toLowerCase() == 'teacher') {
-      await prefs.setString('teacher_name', profile['name'] ?? '');
-      await prefs.setString('teacher_class', profile['class'] ?? '');
-      await prefs.setString('teacher_section', profile['section'] ?? '');
-      await prefs.setString('school_name', profile['school'] ?? '');
-      await prefs.setString('teacher_photo', profile['photo'] ?? '');
+      await prefs.setString('teacher_name', profile['name']?.toString() ?? '');
+      await prefs.setString(
+        'teacher_class',
+        profile['class']?.toString() ?? '',
+      );
+      await prefs.setString(
+        'teacher_section',
+        profile['section']?.toString() ?? '',
+      );
+      await prefs.setString('school_name', profile['school']?.toString() ?? '');
+      await prefs.setString(
+        'teacher_photo',
+        profile['photo']?.toString() ?? '',
+      );
 
-      debugPrint("👨‍🏫 TEACHER LOGIN SAVED");
+      debugPrint("TEACHER LOGIN SAVED");
     }
     // ================= STUDENT =================
     else if (userType.toLowerCase() == 'student') {
-      await prefs.setString('student_name', profile['student_name'] ?? '');
-      await prefs.setString('class_name', profile['class_name'] ?? '');
-      await prefs.setString('section', profile['section'] ?? '');
-      await prefs.setString('school_name', profile['school_name'] ?? '');
-      await prefs.setString('student_photo', profile['student_photo'] ?? '');
-
-      debugPrint("🎓 STUDENT LOGIN SAVED");
+      await prefs.setString(
+        'student_name',
+        profile['student_name']?.toString() ?? '',
+      );
+      await prefs.setString(
+        'class_name',
+        profile['class_name']?.toString() ?? '',
+      );
+      await prefs.setString('section', profile['section']?.toString() ?? '');
+      await prefs.setString(
+        'school_name',
+        profile['school_name']?.toString() ?? '',
+      );
+      await prefs.setString(
+        'student_photo',
+        profile['student_photo']?.toString() ?? '',
+      );
     }
-  }
 
+    debugPrint("SAVED PREFS: ${prefs.getKeys()}");
+    debugPrint("==================================");
+  }
   // ================= FILE DOWNLOAD =================
   static Future<List<int>?> downloadFileBytes(
     BuildContext context,

@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:bal_kalyan_school/dashboard/student_sidebar.dart';
 
+import 'package:bal_kalyan_school/dashboard/student_sidebar.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
@@ -48,7 +47,7 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
   List<dynamic> notices = [];
   List<dynamic> events = [];
   List<dynamic> siblings = [];
-
+  Map<String, dynamic> dashboardData = {};
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -148,6 +147,9 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
       notices = data['notices'] ?? [];
       events = data['events'] ?? [];
       siblings = data['siblings'] ?? [];
+      setState(() {
+        dashboardData = data;
+      });
 
       return;
     }
@@ -241,7 +243,6 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
                     size: 16,
                   ),
                   onTap: () {
-                    // 🔹 Show confirmation dialog before switching
                     showDialog(
                       context: context,
                       builder: (BuildContext confirmContext) {
@@ -349,176 +350,119 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
     int fine,
   ) {
     final totalAmount = dues + fine;
-    TextEditingController amountController = TextEditingController();
 
     showDialog(
       context: dashboardContext,
       builder: (dialogContext) {
-        int balanceAmount = totalAmount;
+        return AlertDialog(
+          title: const Text(
+            'Confirm Payment',
+            style: TextStyle(
+              color: AppColors.primary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildDialogRow(' Due Amount:', '₹$dues'),
+              _buildDialogRow(' Fine:', '₹$fine', color: Colors.red),
 
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            return AlertDialog(
-              title: const Text(
-                'Confirm Payment',
-                style: TextStyle(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.bold,
-                ),
+              const Divider(),
+
+              _buildDialogRow('Total Payable:', '₹$totalAmount', isTotal: true),
+            ],
+          ),
+          actions: [
+            TextButton(
+              child: const Text(
+                "Cancel",
+                style: TextStyle(color: AppColors.primary),
               ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildDialogRow(' Due Amount:', '₹$dues'),
-                  _buildDialogRow(' Fine:', '₹$fine', color: Colors.red),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+            ),
 
-                  /// 🔥 FIXED INPUT
-                  _buildInputRow('Pay Amount:', amountController, (value) {
-                    int entered = int.tryParse(value) ?? 0;
-
-                    setStateDialog(() {
-                      balanceAmount = totalAmount - entered;
-                      if (balanceAmount < 0) balanceAmount = 0;
-                    });
-                  }),
-
-                  const Divider(),
-                  _buildDialogRow(
-                    'Total Payable:',
-                    '₹$totalAmount',
-                    isTotal: true,
-                  ),
-
-                  /// 🔥 LIVE BALANCE UPDATE
-                  _buildBalanceRow('Balance:', balanceAmount),
-                ],
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                textStyle: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              actions: [
-                TextButton(
-                  child: const Text(
-                    "Cancel",
-                    style: TextStyle(color: AppColors.primary),
-                  ),
-                  onPressed: () {
-                    Navigator.pop(dialogContext);
-                  },
-                ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.primary,
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  child: const Text("Proceed to Pay"),
-                  onPressed: () async {
-                    int enteredAmount =
-                        int.tryParse(amountController.text) ?? totalAmount;
+              child: const Text("Proceed to Pay"),
+              onPressed: () async {
+                if (totalAmount <= 0) {
+                  ScaffoldMessenger.of(dashboardContext).showSnackBar(
+                    const SnackBar(content: Text("No pending amount to pay")),
+                  );
+                  return;
+                }
 
-                    /// Validation
-                    if (enteredAmount <= 0 || enteredAmount > totalAmount) {
+                Navigator.pop(dialogContext);
+
+                final paymentData = await initiatePayment(
+                  beforePay: dues,
+                  fine: fine,
+                  amount: totalAmount,
+                );
+
+                if (paymentData != null) {
+                  final paymentUrl = paymentData['payment_url']!;
+                  final refNo = paymentData['ref_no']!;
+
+                  final webViewResult = await Navigator.push(
+                    dashboardContext,
+                    MaterialPageRoute(
+                      builder: (_) => PaymentWebView(
+                        paymentUrl: paymentUrl,
+                        successRedirectUrl: 'flutter://payment-success',
+                        failureRedirectUrl: 'flutter://payment-failure',
+                      ),
+                    ),
+                  );
+
+                  if (webViewResult == 'PAYMENT_COMPLETE') {
+                    final finalStatus = await checkPaymentStatus(refNo: refNo);
+
+                    if (finalStatus == 'success') {
                       ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                        const SnackBar(content: Text("Enter valid amount")),
-                      );
-                      return;
-                    }
-
-                    Navigator.pop(dialogContext);
-
-                    final paymentData = await initiatePayment(
-                      beforePay: dues,
-                      fine: fine,
-                      amount: enteredAmount,
-                    );
-
-                    if (paymentData != null) {
-                      final paymentUrl = paymentData['payment_url']!;
-                      final refNo = paymentData['ref_no']!;
-
-                      final webViewResult = await Navigator.push(
-                        dashboardContext,
-                        MaterialPageRoute(
-                          builder: (_) => PaymentWebView(
-                            paymentUrl: paymentUrl,
-                            successRedirectUrl: 'flutter://payment-success',
-                            failureRedirectUrl: 'flutter://payment-failure',
-                          ),
-                        ),
+                        const SnackBar(content: Text('Payment Successful! ✅')),
                       );
 
-                      if (webViewResult == 'PAYMENT_COMPLETE') {
-                        final finalStatus = await checkPaymentStatus(
-                          refNo: refNo,
-                        );
-
-                        if (finalStatus == 'success') {
-                          ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                            const SnackBar(
-                              content: Text('Payment Successful! ✅'),
-                            ),
-                          );
-                          await fetchDashboardData(context);
-                          Navigator.pop(dashboardContext, true);
-                        } else {
-                          ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Payment Failed. Status Check Failed/Unknown. ❌',
-                              ),
-                            ),
-                          );
-                        }
-                      } else {
-                        ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Payment process failed or was cancelled. ❌',
-                            ),
-                          ),
-                        );
-                      }
+                      await fetchDashboardData(dashboardContext);
                     } else {
                       ScaffoldMessenger.of(dashboardContext).showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Could not initialize payment. Please try again.',
+                            'Payment Failed. Status Check Failed/Unknown. ❌',
                           ),
                         ),
                       );
                     }
-                  },
-                ),
-              ],
-            );
-          },
+                  } else {
+                    ScaffoldMessenger.of(dashboardContext).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Payment process failed or was cancelled. ❌',
+                        ),
+                      ),
+                    );
+                  }
+                } else {
+                  ScaffoldMessenger.of(dashboardContext).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not initialize payment. Please try again.',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
         );
       },
-    );
-  }
-
-  Widget _buildBalanceRow(String label, int value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: Colors.grey[700],
-            ),
-          ),
-          Text(
-            "₹$value",
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Colors.black87,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -542,12 +486,6 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
         debugPrint("❌ initiatePayment: response null");
         return null;
       }
-      debugPrint("📤 SENDING DATA:");
-      debugPrint("beforepay: $beforePay");
-      debugPrint("fine: $fine");
-      debugPrint("amount: $amount");
-      debugPrint("DEBUG: StatusCode → ${response.statusCode}");
-      debugPrint("DEBUG: Body → ${response.body}");
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -637,58 +575,6 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
     );
   }
 
-  Widget _buildInputRow(
-    String label,
-    TextEditingController controller,
-    Function(String) onChanged,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          /// 🔹 Label
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: Colors.grey[700],
-            ),
-          ),
-
-          /// 🔹 Only numbers input
-          SizedBox(
-            width: 90,
-            child: TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              textAlign: TextAlign.right,
-
-              /// 🔥 MAIN VALIDATION HERE
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-
-              decoration: const InputDecoration(
-                isDense: true,
-                hintText: "0",
-                contentPadding: EdgeInsets.symmetric(vertical: 6),
-                border: UnderlineInputBorder(),
-              ),
-
-              onChanged: (value) {
-                /// Extra safety (optional)
-                if (value.isEmpty) {
-                  controller.text = '';
-                }
-                onChanged(value);
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -771,41 +657,14 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
 
             const SizedBox(width: 8),
 
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                _appBarIcon(
-                  icon: Icons.notifications_none_rounded,
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => NotificationListPage()),
-                    );
-                  },
-                ),
-
-                Positioned(
-                  right: -2,
-                  top: -2,
-                  child: Container(
-                    height: 16,
-                    width: 16,
-                    decoration: const BoxDecoration(
-                      color: Colors.red,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: const Text(
-                      "3",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            _appBarIcon(
+              icon: Icons.notifications_none_rounded,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => NotificationListPage()),
+                );
+              },
             ),
 
             const SizedBox(width: 10),
@@ -918,6 +777,7 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
                 ),
               ],
             ),
+    
     );
   }
 }
@@ -1205,9 +1065,12 @@ class InfoCard extends StatelessWidget {
 
   Future<void> _launchUrl(BuildContext context, String url) async {
     final Uri uri = Uri.parse(url);
+
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (!context.mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open attachment link.')),
+        const SnackBar(content: Text('Could not open attachment link.')),
       );
     }
   }
@@ -1221,55 +1084,62 @@ class InfoCard extends StatelessWidget {
     }
 
     try {
-      final fileName = url.split('/').last;
+      final fileName = url.split('/').last.split('?').first;
       late File file;
 
-      // 🔽 DIRECT HTTP (S3 public file)
       final response = await http.get(Uri.parse(url));
 
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
         throw Exception("Download failed");
       }
 
-      // ================= ANDROID =================
       if (Platform.isAndroid) {
         final downloadsDir = Directory('/storage/emulated/0/Download');
+
+        if (!await downloadsDir.exists()) {
+          await downloadsDir.create(recursive: true);
+        }
+
         file = File('${downloadsDir.path}/$fileName');
 
         await file.writeAsBytes(response.bodyBytes, flush: true);
 
-        // ✅ PREVIEW
         await OpenFile.open(file.path);
 
         if (!context.mounted) return;
+
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("📥 Downloaded & Preview opened")),
+          const SnackBar(content: Text("PDF downloaded successfully")),
         );
       }
 
-      // ================= iOS =================
       if (Platform.isIOS) {
         final dir = await getApplicationDocumentsDirectory();
+
         file = File('${dir.path}/$fileName');
 
         await file.writeAsBytes(response.bodyBytes, flush: true);
 
-        // ✅ PREVIEW
         await OpenFile.open(file.path);
       }
     } catch (e) {
+      debugPrint("DOWNLOAD ERROR: $e");
+
       if (!context.mounted) return;
+
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text("❌ Download failed")));
+      ).showSnackBar(const SnackBar(content: Text("Download failed")));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final titleKey = isEvent ? "EventTitle" : "NoticeTitle";
+
     String formatDate(String? inputDate) {
       if (inputDate == null || inputDate.isEmpty) return '';
+
       try {
         final date = DateTime.parse(inputDate);
         return DateFormat('dd-MM-yyyy').format(date);
@@ -1281,15 +1151,20 @@ class InfoCard extends StatelessWidget {
     final Color primaryColor = isEvent
         ? Colors.orange.shade700
         : Colors.indigo.shade700;
+
     final Color lightColor = isEvent
         ? Colors.orange.shade50
         : Colors.indigo.shade50;
 
-    final String? attachment = item["Attachment"];
-    final String schoolId = item["SchoolId"]?.toString() ?? '';
-    final bool hasAttachment =
-        attachment != null && attachment.isNotEmpty && schoolId.isNotEmpty;
-    final String fullAttachmentUrl = hasAttachment ? attachment.toString() : '';
+    // Attachment handling
+    final String attachment = item["Attachment"]?.toString() ?? '';
+
+    final bool hasAttachment = !isEvent && attachment.trim().isNotEmpty;
+
+    final String fullAttachmentUrl =
+        attachment.startsWith('http://') || attachment.startsWith('https://')
+        ? attachment
+        : '${ApiService.fileBaseUrl.replaceAll(RegExp(r'/+$'), '')}/${attachment.replaceAll(RegExp(r'^/+'), '')}';
 
     debugPrint("📎 NOTICE ATTACHMENT URL: $fullAttachmentUrl");
 
@@ -1302,16 +1177,15 @@ class InfoCard extends StatelessWidget {
       ),
       color: lightColor,
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
                   child: Text(
-                    item[titleKey] ?? 'Untitled',
+                    item[titleKey]?.toString() ?? 'Untitled',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -1321,8 +1195,11 @@ class InfoCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+
+                const SizedBox(width: 8),
+
                 Text(
-                  formatDate(item["Date"] ?? 'N/A'),
+                  formatDate(item["Date"]?.toString()),
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey.shade600,
@@ -1335,36 +1212,73 @@ class InfoCard extends StatelessWidget {
             const Divider(height: 16),
 
             Text(
-              item["Description"] ?? 'No description provided.',
-              style: TextStyle(fontSize: 14, color: Colors.black87),
+              item["Description"]?.toString() ?? 'No description provided.',
+              style: const TextStyle(fontSize: 14, color: Colors.black87),
             ),
+
+            // Attachment icons inside same card
             if (hasAttachment) ...[
               const SizedBox(height: 12),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.visibility, size: 18),
-                    label: const Text("View Attachment"),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: primaryColor,
-                      side: BorderSide(color: primaryColor),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: primaryColor.withOpacity(0.15)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      color: Colors.red,
+                      size: 24,
+                    ),
+
+                    const SizedBox(width: 8),
+
+                    const Expanded(
+                      child: Text(
+                        'Attachment',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
 
-                    onPressed: () => _launchUrl(context, fullAttachmentUrl),
-                  ),
+                    // View icon
+                    IconButton(
+                      onPressed: () {
+                        _launchUrl(context, fullAttachmentUrl);
+                      },
+                      icon: Icon(
+                        Icons.visibility_outlined,
+                        color: primaryColor,
+                        size: 22,
+                      ),
+                      tooltip: 'View PDF',
+                      visualDensity: VisualDensity.compact,
+                    ),
 
-                  const SizedBox(width: 25),
-
-                  IconButton(
-                    onPressed: () => _downloadFile(context, fullAttachmentUrl),
-                    icon: Icon(Icons.download, color: primaryColor, size: 24),
-                    tooltip: 'Download Attachment',
-                  ),
-                ],
+                    // Download icon
+                    IconButton(
+                      onPressed: () {
+                        _downloadFile(context, fullAttachmentUrl);
+                      },
+                      icon: Icon(
+                        Icons.download_rounded,
+                        color: Colors.green.shade700,
+                        size: 22,
+                      ),
+                      tooltip: 'Download PDF',
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
               ),
             ],
           ],
@@ -1383,6 +1297,7 @@ class NoticesEventsToggle extends StatelessWidget {
     required this.initialNotices,
     required this.initialEvents,
   });
+
   Widget _buildList(List<dynamic> data, {required bool isEvent}) {
     if (data.isEmpty) {
       return Center(
@@ -1392,12 +1307,17 @@ class NoticesEventsToggle extends StatelessWidget {
         ),
       );
     }
+
     return ListView.builder(
-      padding: const EdgeInsets.only(top: 8.0, bottom: 8.0),
+      padding: const EdgeInsets.only(top: 8, bottom: 8),
       itemCount: data.length,
       itemBuilder: (context, index) {
-        final item = data[index] as Map<String, dynamic>;
-        return InfoCard(item: item, isEvent: isEvent);
+        final item = Map<String, dynamic>.from(data[index] as Map);
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [InfoCard(item: item, isEvent: isEvent)],
+        );
       },
     );
   }
@@ -1409,7 +1329,7 @@ class NoticesEventsToggle extends StatelessWidget {
       child: Column(
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 0),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
             child: Container(
               height: 40,
               decoration: BoxDecoration(
@@ -1433,11 +1353,11 @@ class NoticesEventsToggle extends StatelessWidget {
               ),
             ),
           ),
+
           Expanded(
             child: TabBarView(
               children: <Widget>[
                 _buildList(initialNotices, isEvent: false),
-
                 _buildList(initialEvents, isEvent: true),
               ],
             ),

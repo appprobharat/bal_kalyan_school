@@ -58,7 +58,18 @@ class MyApp extends StatelessWidget {
       ),
 
       supportedLocales: const [Locale('en')],
+ builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
 
+        return MediaQuery(
+          data: mediaQuery.copyWith(textScaler: const TextScaler.linear(1.0)),
+          child: SafeArea(
+            top: false,
+            bottom: true,
+            child: child ?? const SizedBox(),
+          ),
+        );
+      },
       home: const RootDecider(),
     );
   }
